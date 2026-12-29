@@ -11819,6 +11819,28 @@ index 162b03c..5c90e90 100644
              static_num_tokens = len(static_forward_batch.input_ids)
 +            self.last_replay_num_tokens = static_num_tokens
              raw_num_tokens = self.raw_num_tokens
+diff --git a/python/sglang/srt/model_loader/weight_utils.py b/python/sglang/srt/model_loader/weight_utils.py
+index 69e51be..e797be0 100644
+--- a/python/sglang/srt/model_loader/weight_utils.py
++++ b/python/sglang/srt/model_loader/weight_utils.py
+@@ -1998,2 +1998,17 @@ def initialize_dummy_weights(
+                 continue
++            if (
++                name.endswith(".ple_embedding.ngram_embedding.weight")
++                and param.dtype == torch.bfloat16
++                and current_platform.is_cuda()
++                and param.is_pinned()
++            ):
++                # Fill the pinned PLE shard without a serial CPU RNG pass or a
++                # full GPU copy. Reuse a 16 MiB buffer across the entire table.
++                generator = torch.Generator(device="cuda").manual_seed(seed)
++                buf = torch.empty(8 * 1024 * 1024, dtype=param.dtype, device="cuda")
++                for chunk in param.view(-1).split(buf.numel()):
++                    chunk.copy_(
++                        buf[: chunk.numel()].uniform_(low, high, generator=generator)
++                    )
++                continue
+             generator = torch.Generator(device=param.data.device)
 diff --git a/python/sglang/srt/models/deepseek_v2.py b/python/sglang/srt/models/deepseek_v2.py
 index 7032630..1feae74 100644
 --- a/python/sglang/srt/models/deepseek_v2.py
